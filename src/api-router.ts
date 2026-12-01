@@ -200,7 +200,8 @@ class ApiRouter {
 			const promises = batch.map(async (chapterUid) => {
 				try {
 					const resp = await this.getBestBookmarks(bookId, chapterUid);
-					return { chapterUid, items: resp?.items ?? [] };
+					if (!Array.isArray(resp?.items)) throw new Error('热门划线响应不完整');
+					return { chapterUid, items: resp.items };
 				} catch (e) {
 					throw { chapterUid, error: e };
 				}

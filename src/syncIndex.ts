@@ -32,8 +32,7 @@ export class SyncIndex {
 		private vault: Vault,
 		private path: string,
 		private key: string,
-		files: AnnotationFile[],
-		private ttl: number
+		files: AnnotationFile[]
 	) {
 		this.files = new Map(files.map((f) => [String(f.bookId), f.file]));
 	}
@@ -47,7 +46,7 @@ export class SyncIndex {
 	): Promise<SyncIndex | undefined> {
 		const s = get(settingsStore);
 		if (!dir || s.syncScope !== 'reading') return;
-		const settingsKey = (format: number | string, newline: string) => SHA256(
+		const settingsKey = (format: number | string, newline: string, legacy = false) => SHA256(
 			JSON.stringify([
 				format,
 				s.userVid,
@@ -69,16 +68,13 @@ export class SyncIndex {
 				s.showEmptyChapterTitleToggle,
 				s.saveReadingInfoToggle,
 				s.syncPopularHighlightsToggle,
-				s.popularHighlightsCacheTtl,
+				...(legacy ? [s.popularHighlightsCacheTtl] : []),
 				s.fileNameType,
 				s.subFolderType
 			])
 		).toString();
 		const key = settingsKey(SYNC_FORMAT_VERSION, '\n');
-		const ttl = s.syncPopularHighlightsToggle
-			? (s.popularHighlightsCacheTtl ?? 7) * 86400000
-			: Infinity;
-		const index = new SyncIndex(vault, dir + '/sync-index-v1.json', key, files, ttl);
+		const index = new SyncIndex(vault, dir + '/sync-index-v1.json', key, files);
 		if (!force) {
 			try {
 				if (await vault.adapter.exists(index.path)) {
@@ -86,10 +82,11 @@ export class SyncIndex {
 					// Only migrate releases known to produce this format, including Windows CRLF keys.
 					if (
 						data.key === key ||
+						(SYNC_FORMAT_VERSION === 1 && data.key === settingsKey(1, '\n', true)) ||
 						(LEGACY_INDEX_VERSIONS[SYNC_FORMAT_VERSION] ?? []).some(
 							(version) =>
-								data.key === settingsKey(version, '\n') ||
-								data.key === settingsKey(version, '\r\n')
+								data.key === settingsKey(version, '\n', true) ||
+								data.key === settingsKey(version, '\r\n', true)
 						)
 					)
 						index.previous = new Map(data.books);
@@ -119,7 +116,6 @@ export class SyncIndex {
 		if (entry.included) {
 			const file = this.files.get(id);
 			if (
-				Date.now() - entry.checked >= this.ttl ||
 				!file ||
 				file.path !== entry.path ||
 				!Number.isFinite(entry.mtime) ||
@@ -149,17 +145,28 @@ export class SyncIndex {
 	}
 
 	saved(id: string, path?: string): void {
-		const revision = this.revisions.get(id);
+		const previous = this.unchanged.has(id) ? this.previous.get(id) : undefined;
+		const revision = this.revisions.get(id) ?? previous?.revision;
 		if (!revision || !path) return;
 		const file = this.vault.getAbstractFileByPath(path) as TFile | null;
 		if (file?.stat)
 			this.next.set(id, {
 				revision,
 				included: true,
-				checked: Date.now(),
+				checked: previous?.checked ?? Date.now(),
 				path,
 				mtime: file.stat.mtime
 			});
+	}
+
+	contentKey(id: string): string | undefined {
+		// Parsed personal data is reusable only for the same account, output settings and revision.
+		const revision = this.revisions.get(id) ?? this.next.get(id)?.revision;
+		return revision ? `${this.key}:${revision}` : undefined;
+	}
+
+	unchangedMtime(id: string): number | undefined {
+		return this.unchanged.has(id) ? this.previous.get(id)?.mtime : undefined;
 	}
 
 	async persist(): Promise<void> {

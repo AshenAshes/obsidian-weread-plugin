@@ -124,7 +124,7 @@ export default class FileManager {
 		return `${pre}\n${text}\n${post}`;
 	}
 
-	public async saveNotebook(notebook: Notebook): Promise<string | null> {
+	public async saveNotebook(notebook: Notebook, expectedMtime?: number): Promise<string | null> {
 		const rendered = this.renderer.render(notebook);
 		const parts = splitFrontmatter(rendered);
 		const managedBody = prepareNotebookBody(parts.body, true);
@@ -133,17 +133,32 @@ export default class FileManager {
 		if (localFile) {
 			if (localFile.new) {
 				const existingFile = localFile.file;
-				console.log(`Updating ${existingFile.path}`);
-				const merge = (current: string) => {
-					const body = mergeManagedSections(splitFrontmatter(current).body, managedBody);
-					const frontmatter = splitFrontmatter(buildFrontMatter(generated, notebook, current));
-					return `---\n${frontmatter.yaml}\n---\n${body}`;
+				const assertUnedited = (contentChanged = false) => {
+					if (expectedMtime !== undefined && (contentChanged || existingFile.stat.mtime !== expectedMtime))
+						throw new Error('热门划线刷新期间本地笔记已修改，将在下次同步重新处理');
 				};
+				const merge = (current: string) => {
+					const newline = current.match(/\r?\n/)?.[0] ?? '\n';
+					const body = mergeManagedSections(
+						splitFrontmatter(current).body, managedBody.replace(/\r?\n/g, newline)
+					);
+					const frontmatter = splitFrontmatter(buildFrontMatter(generated, notebook, current));
+					return ['---', frontmatter.yaml.replace(/\r?\n/g, newline), '---', body].join(newline);
+				};
+				const unchanged = (left: string, right: string) =>
+					left === right || left.replace(/\r\n/g, '\n') === right.replace(/\r\n/g, '\n');
 				const current = await this.vault.read(existingFile);
-				if (merge(current) === current) return null;
+				assertUnedited();
+				if (unchanged(merge(current), current)) return null;
 				// Re-read atomically so edits made while network requests ran are preserved.
-				await this.vault.process(existingFile, merge);
-				return existingFile.path;
+				let updated = false;
+				await this.vault.process(existingFile, (latest) => {
+					assertUnedited(latest !== current);
+					const merged = merge(latest);
+					updated = !unchanged(merged, latest);
+					return updated ? merged : latest;
+				});
+				return updated ? existingFile.path : null;
 			}
 		} else {
 			const newFilePath = await this.getNewNotebookFilePath(notebook);

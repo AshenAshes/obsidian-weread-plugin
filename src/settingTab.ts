@@ -589,7 +589,7 @@ export class WereadSettingsTab extends PluginSettingTab {
 	private syncPopularHighlightsToggle(): void {
 		new Setting(this.containerEl)
 			.setName('同步热门划线')
-			.setDesc('开启后同步每本书最多 20 条热门划线（按热度排序），需要 API Key，仅 V2 支持')
+			.setDesc('需要 API Key。每次书架同步最多刷新 3 本书的过期热门划线，优先刷新最久未更新的书。')
 			.addToggle((toggle) => {
 				return toggle
 					.setValue(get(settingsStore).syncPopularHighlightsToggle)

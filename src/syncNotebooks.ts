@@ -10,7 +10,9 @@ import {
 	SyncedNote,
 	SyncLogEntry,
 	PopularChapterHighlight,
-	PopularHighlight
+	PopularHighlight,
+	PopularHighlightCache,
+	PersonalNotebook
 } from './models';
 import {
 	parseHighlights,
@@ -26,10 +28,15 @@ import { get } from 'svelte/store';
 import { Notice, Vault } from 'obsidian';
 import { createSyncFilterContext, evaluateMetadataSyncFilter } from './syncFilter';
 import { getBookCatalog } from './bookCatalog';
+
+const POPULAR_REFRESH_LIMIT = 3;
+type PopularSyncTask = { cache: PopularHighlightCache | null; due: boolean; refresh: boolean };
+
 export default class SyncNotebooks {
 	private fileManager: FileManager;
 	private apiManager: ApiRouter;
 	private cacheManager: PopularHighlightsCacheManager;
+	private failedPopularAttempts = new Map<string, number>();
 
 	constructor(fileManager: FileManager, apiManager: ApiRouter, private vault: Vault, private pluginDir?: string, private pluginVersion?: string) {
 		this.fileManager = fileManager;
@@ -43,8 +50,7 @@ export default class SyncNotebooks {
 		noteFile.new = true;
 		if (currentBookMeta) {
 			currentBookMeta.file = noteFile;
-			const notebook = await this.convertToNotebook(currentBookMeta);
-			await this.saveNotebook(notebook);
+			await this.syncSingleBook(currentBookMeta);
 			new Notice(`当前笔记 《${currentBookMeta.title}》 同步成功!`);
 		} else {
 			new Notice(`当前笔记元数据缺少，同步失败!`);
@@ -67,8 +73,7 @@ export default class SyncNotebooks {
 			currentBookMeta.duplicate = true;
 		}
 
-		const notebook = await this.convertToNotebook(currentBookMeta);
-		await this.saveNotebook(notebook);
+		await this.syncSingleBook(currentBookMeta);
 		new Notice(`《${currentBookMeta.title}》已同步到本地`);
 	}
 	async syncNotebooks(
@@ -82,10 +87,33 @@ export default class SyncNotebooks {
         const index = await SyncIndex.open(this.vault, this.pluginDir, this.pluginVersion, localFiles, force);
         const metaDataArr = await getBookCatalog(this.apiManager, signal, index);
         if (!signal?.cancelled) publishCatalog?.(metaDataArr.map(meta => ({ ...meta })));
-        const filterMetaArr = await this.filterNoteMetas(force, metaDataArr, localFiles, index);
+        const allowed = this.filterMetasByCurrentSettings(metaDataArr, true);
+		const allowedIds = new Set(allowed.map((meta) => meta.bookId));
+		for (const meta of metaDataArr) if (!allowedIds.has(meta.bookId)) index?.excluded(meta.bookId);
+		const personalBooks = await this.filterNoteMetas(allowed, localFiles, index, metaDataArr);
+		const personalIds = new Set(personalBooks.map((meta) => meta.bookId));
+		const popularTasks = signal?.cancelled
+			? new Map<string, PopularSyncTask>()
+			: await this.planPopularSync(allowed);
+		const deferredPopular = [...popularTasks.values()].filter((task) => task.due && !task.refresh).length;
+		const filesById = new Map(localFiles.map((file) => [String(file.bookId), file]));
+		const filterMetaArr = [...personalBooks];
+		for (const meta of allowed) {
+			if (!personalIds.has(meta.bookId) && popularTasks.get(meta.bookId)?.refresh) {
+				meta.file = filesById.get(meta.bookId);
+				filterMetaArr.push(meta);
+			}
+		}
+		// If a local note has no usable cache, wait for its refresh slot before replacing it.
+		const work = filterMetaArr.filter((meta) => {
+			const task = popularTasks.get(meta.bookId);
+			return !meta.file || !task || task.cache || task.refresh;
+		});
         let syncedNotebooks = 0;
 		let failedNotebooks = 0;
-		const total = filterMetaArr.length;
+		let popularRefreshed = 0;
+		let popularFailures = 0;
+		const total = work.length;
 		const progressNotice = new Notice('', 0);
 		const syncedNotes: SyncedNote[] = [];
 		let lastError: string | undefined;
@@ -106,21 +134,24 @@ export default class SyncNotebooks {
 			titleEl.setText(currentTitle ? `正在同步：${currentTitle}` : '');
 		};
 
-		updateProgress(0, filterMetaArr[0]?.title);
+		updateProgress(0, work[0]?.title);
 
 		try {
-			for (let i = 0; i < filterMetaArr.length; i++) {
+			for (let i = 0; i < work.length; i++) {
 				if (signal?.cancelled) break;
-				const meta = filterMetaArr[i];
-				const next = filterMetaArr[i + 1];
+				const meta = work[i];
+				const next = work[i + 1];
 				// 提前显示下一本书名，让用户感知当前在处理哪本
 				updateProgress(i, meta.title);
 				try {
-					const notebook = await this.convertToNotebook(meta);
-					if (signal?.cancelled) break;
-					const savedFilePath = await this.saveNotebook(notebook);
-
-					index?.saved(meta.bookId, savedFilePath ?? meta.file?.file.path);
+					const result = await this.syncBookContent(meta, popularTasks.get(meta.bookId), index, signal);
+					if (!result) break;
+					const { savedFilePath } = result;
+					if (result.popularRefreshed) popularRefreshed++;
+					if (result.popularError) {
+						popularFailures++;
+						lastError = result.popularError;
+					}
 
                     // Track synced note for the log
 					if (savedFilePath) {
@@ -179,6 +210,9 @@ export default class SyncNotebooks {
 		if (wasCancelled) barFill.style.background = 'var(--text-muted)';
 		const summaryParts = [
 			`📚 候选书籍 ${metaDataArr.length} 本 · 本次处理 ${total} 本`,
+			popularRefreshed > 0 ? `刷新热门划线 ${popularRefreshed} 本` : '',
+			popularFailures > 0 ? `热门划线刷新失败 ${popularFailures} 本` : '',
+			deferredPopular > 0 ? `待刷新热门划线 ${deferredPopular} 本` : '',
 			failedNotebooks > 0 ? `⚠️ ${failedNotebooks} 本同步失败` : '',
 			failedNotebooks > 0 ? lastError : '',
 			`⏱ 耗时 ${syncTimeInSeconds.toFixed(1)} 秒`
@@ -193,7 +227,105 @@ export default class SyncNotebooks {
 		await this.saveToJounal(journalDate, metaDataArr);
 	}
 
-	private async convertToNotebook(metaData: Metadata): Promise<Notebook> {
+	private async planPopularSync(books: Metadata[]): Promise<Map<string, PopularSyncTask>> {
+		const { syncPopularHighlightsToggle, wereadApiKey } = get(settingsStore);
+		if (!syncPopularHighlightsToggle || !wereadApiKey) return new Map();
+		const tasks = new Map<string, PopularSyncTask>(
+			await Promise.all(
+				books.map(async ({ bookId }) => {
+					const cache = await this.cacheManager.get(bookId);
+					const due = !cache || this.cacheManager.isCacheExpired(cache);
+					return [bookId, { cache, due, refresh: false }] as const;
+				})
+			)
+		);
+		const priority = (id: string, task: PopularSyncTask) =>
+			Math.max(task.cache?.cachedAt ?? 0, this.failedPopularAttempts.get(id) ?? 0);
+		const due = [...tasks].filter(([, task]) => task.due);
+		due.sort(([leftId, left], [rightId, right]) => priority(leftId, left) - priority(rightId, right));
+		for (const [, task] of due.slice(0, POPULAR_REFRESH_LIMIT)) task.refresh = true;
+		return tasks;
+	}
+
+	private async syncSingleBook(meta: Metadata): Promise<void> {
+		const tasks = await this.planPopularSync([meta]);
+		const result = await this.syncBookContent(meta, tasks.get(meta.bookId));
+		if (result?.popularError) new Notice(result.popularError);
+	}
+
+	private async syncBookContent(
+		meta: Metadata,
+		task?: PopularSyncTask,
+		index?: SyncIndex,
+		signal?: { cancelled: boolean }
+	): Promise<{ savedFilePath: string | null; popularRefreshed: boolean; popularError?: string } | undefined> {
+		const { bookId } = meta;
+		const expectedMtime = index?.unchangedMtime(bookId);
+		const key = index?.contentKey(bookId);
+		const snapshot = task?.cache?.personal;
+		const canReusePersonal =
+			expectedMtime !== undefined &&
+			key &&
+			snapshot?.key === key &&
+			snapshot.notebook?.metaData?.bookId === bookId &&
+			Array.isArray(snapshot.notebook.chapters) &&
+			Array.isArray(snapshot.notebook.chapterHighlights) &&
+			snapshot.notebook.bookReview;
+		const personal = canReusePersonal
+			? { ...snapshot.notebook, metaData: { ...snapshot.notebook.metaData, file: meta.file } }
+			: await this.convertToNotebook(meta);
+		if (signal?.cancelled) return;
+
+		let cache = task?.cache ?? null;
+		let popularRefreshed = false;
+		let popularError: string | undefined;
+		if (task?.refresh) {
+			try {
+				cache = await this.fetchPopularHighlights(bookId, personal.chapters);
+				popularRefreshed = true;
+				this.failedPopularAttempts.delete(bookId);
+			} catch (error) {
+				this.failedPopularAttempts.set(bookId, Date.now());
+				popularError = `《${meta.title}》热门划线刷新失败，已保留已有内容`;
+				console.warn('[weread plugin] 热门划线刷新失败', error);
+				if (!cache && meta.file) throw new Error(popularError);
+			}
+		}
+		if (signal?.cancelled) return;
+		if (expectedMtime !== undefined && popularError) {
+			return { savedFilePath: null, popularRefreshed, popularError };
+		}
+		const notebook = cache
+			? this.withPopularHighlights(personal, cache)
+			: { ...personal, popularHighlights: [] };
+		const savedFilePath = await this.saveNotebook(notebook, expectedMtime);
+		index?.saved(bookId, savedFilePath ?? meta.file?.file.path);
+
+		if (task && (popularRefreshed || key)) {
+			// Keep the rendered reading information, without persisting the raw device response.
+			const { file, progressResponse, ...metaData } = personal.metaData;
+			const next = cache ?? {
+				bookId,
+				items: [],
+				chapters: [],
+				cachedAt: 0,
+				ttl: get(settingsStore).popularHighlightsCacheTtl ?? 7
+			};
+			try {
+				await this.cacheManager.set({
+					...next,
+					personal: key ? { key, notebook: { ...personal, metaData } } : undefined
+				});
+			} catch (error) {
+				popularError = `《${meta.title}》热门划线缓存保存失败`;
+				popularRefreshed = false;
+				console.warn('[weread plugin] 热门划线缓存保存失败', error);
+			}
+		}
+		return { savedFilePath, popularRefreshed, popularError };
+	}
+
+	private async convertToNotebook(metaData: Metadata): Promise<PersonalNotebook> {
 		const bookDetail = await this.apiManager.getBook(metaData.bookId);
 		if (!bookDetail) throw new Error(`获取《${metaData.title}》详情失败，已保留本地文件`);
 		if (bookDetail) {
@@ -244,104 +376,88 @@ export default class SyncNotebooks {
 			chapterHighlightReview = parseChapterHighlightReview(chapters, highlights, reviews);
 		}
 		const bookReview = parseChapterReviews(reviewResp);
-
-		let popularHighlights: PopularChapterHighlight[] = [];
-
-		if (get(settingsStore).syncPopularHighlightsToggle) {
-			// 构建章节信息
-			const chaptersInfo = chapters.map((c) => ({
-				chapterUid: c.chapterUid ?? 0,
-				chapterIdx: c.chapterIdx ?? 0,
-				title: c.title
-			}));
-
-			// 获取热门划线（缓存优先 + 并发查询）
-			popularHighlights = await this.getPopularHighlights(metaData.bookId, chaptersInfo);
-
-			// 合并热门划线到章节划线中
-			const popularByChapter = new Map<number, PopularHighlight[]>();
-			for (const chapter of popularHighlights) {
-				popularByChapter.set(chapter.chapterUid, chapter.highlights);
-			}
-
-			for (const chapter of chapterHighlightReview) {
-				const chapterPopular = popularByChapter.get(chapter.chapterUid ?? 0) ?? [];
-				if (chapterPopular.length === 0) continue;
-
-				const existingHighlights = chapter.highlights ?? [];
-				const userRangeSet = new Set(existingHighlights.map((h) => h.range));
-
-				// 已有划线与热门重叠：标记为热门并加人数，同时标记为用户划线
-				for (const h of existingHighlights) {
-					const match = chapterPopular.find((p) => p.range === h.range);
-					if (match) {
-						h.isPopular = true;
-						h.popularCount = match.totalCount;
-					}
-					h.isUserHighlight = true;
-				}
-
-				// 热门划线中用户未标注的：追加为新 Highlight
-				for (const p of chapterPopular) {
-					if (!userRangeSet.has(p.range)) {
-						existingHighlights.push({
-							bookmarkId: p.bookmarkId?.replace(/[_~]/g, '-'),
-							created: 0,
-							createTime: '',
-							chapterUid: chapter.chapterUid ?? 0,
-							chapterIdx: chapter.chapterIdx ?? 0,
-							chapterTitle: chapter.chapterTitle,
-							markText: p.markText,
-							style: 0,
-							colorStyle: 0,
-							range: p.range,
-							isPopular: true,
-							popularCount: p.totalCount,
-							isUserHighlight: false
-						});
-					}
-				}
-
-				// 按 range 起始位置重新排序
-				chapter.highlights = existingHighlights.sort((a, b) => {
-					return (parseInt(a.range.split('-')[0]) || 0) - (parseInt(b.range.split('-')[0]) || 0);
-				});
-			}
-		}
 		return {
-			metaData: metaData,
+			metaData,
 			chapterHighlights: chapterHighlightReview,
-			bookReview: bookReview,
-			popularHighlights: popularHighlights
+			bookReview,
+			chapters: chapters.map((chapter) => ({
+				bookId: metaData.bookId,
+				chapterUid: chapter.chapterUid ?? 0,
+				chapterIdx: chapter.chapterIdx ?? 0,
+				title: chapter.title
+			}))
 		};
 	}
 
-	/**
-	 * 获取热门划线（支持缓存 + 并发查询）
-	 */
-	private async getPopularHighlights(
+	private withPopularHighlights(notebook: PersonalNotebook, cache: PopularHighlightCache): Notebook {
+		const popularHighlights = this.groupPopularByChapter(cache.items, cache.chapters);
+		const popularByChapter = new Map(
+			popularHighlights.map((chapter) => [chapter.chapterUid, chapter.highlights])
+		);
+		const chapterHighlightReview = notebook.chapterHighlights.map((chapter) => ({
+			...chapter,
+			highlights: chapter.highlights?.map((highlight) => ({ ...highlight }))
+		}));
+		for (const chapter of chapterHighlightReview) {
+			const chapterPopular = popularByChapter.get(chapter.chapterUid ?? 0) ?? [];
+			if (chapterPopular.length === 0) continue;
+
+			const existingHighlights = chapter.highlights ?? [];
+			const userRangeSet = new Set(existingHighlights.map((h) => h.range));
+
+			// 已有划线与热门重叠：标记为热门并加人数，同时标记为用户划线
+			for (const h of existingHighlights) {
+				const match = chapterPopular.find((p) => p.range === h.range);
+				if (match) {
+					h.isPopular = true;
+					h.popularCount = match.totalCount;
+				}
+				h.isUserHighlight = true;
+			}
+
+			// 热门划线中用户未标注的：追加为新 Highlight
+			for (const p of chapterPopular) {
+				if (userRangeSet.has(p.range)) continue;
+				existingHighlights.push({
+					bookmarkId: p.bookmarkId?.replace(/[_~]/g, '-'),
+					created: 0,
+					createTime: '',
+					chapterUid: chapter.chapterUid ?? 0,
+					chapterIdx: chapter.chapterIdx ?? 0,
+					chapterTitle: chapter.chapterTitle,
+					markText: p.markText,
+					style: 0,
+					colorStyle: 0,
+					range: p.range,
+					isPopular: true,
+					popularCount: p.totalCount,
+					isUserHighlight: false
+				});
+			}
+
+			// 按 range 起始位置重新排序
+			chapter.highlights = existingHighlights.sort((a, b) => {
+				return (parseInt(a.range.split('-')[0]) || 0) - (parseInt(b.range.split('-')[0]) || 0);
+			});
+		}
+		return {
+			...notebook,
+			chapterHighlights: chapterHighlightReview,
+			popularHighlights
+		};
+	}
+
+	private async fetchPopularHighlights(
 		bookId: string,
-		chapters: { chapterUid: number; chapterIdx: number; title: string }[]
-	): Promise<PopularChapterHighlight[]> {
-		// 1. 尝试从缓存获取
-		const cached = await this.cacheManager.get(bookId);
-		if (cached) {
-			return this.groupPopularByChapter(cached.items, cached.chapters);
+		chapters: PopularHighlightCache['chapters']
+	): Promise<PopularHighlightCache> {
+		const chapterUids = [...new Set(chapters.map((c) => c.chapterUid))];
+		const popularByChapter = await this.apiManager.getBestBookmarksBatch(bookId, chapterUids, 5);
+		if (chapterUids.some((uid) => !popularByChapter.has(uid))) {
+			throw new Error('部分章节的热门划线获取失败，已保留上次结果');
 		}
 
-		// 2. 缓存未命中，使用并发批量获取
-		const chapterUids = chapters.map((c) => c.chapterUid);
-		const popularByChapter = await this.apiManager.getBestBookmarksBatch(bookId, chapterUids, 5);
-
-		// 3. 转换为数组格式
-		const items: {
-			bookmarkId: string;
-			chapterUid: number;
-			chapterTitle: string;
-			range: string;
-			markText: string;
-			totalCount: number;
-		}[] = [];
+		const items: PopularHighlight[] = [];
 		const chapterMap = new Map(chapters.map((c) => [c.chapterUid, c]));
 
 		for (const [chapterUid, highlights] of popularByChapter) {
@@ -358,20 +474,7 @@ export default class SyncNotebooks {
 			}
 		}
 
-		// 缓存章节类型（包含 bookId）
-		type CacheChapter = { bookId: string; chapterUid: number; chapterIdx: number; title: string };
-
-		// 4. 写入缓存
-		const cacheChapters: CacheChapter[] = chapters.map((c) => ({
-			bookId,
-			chapterUid: c.chapterUid,
-			chapterIdx: c.chapterIdx,
-			title: c.title
-		}));
-		await this.cacheManager.set(bookId, items as PopularHighlight[], cacheChapters);
-
-		// 5. 按章节分组返回
-		return this.groupPopularByChapter(items as PopularHighlight[], cacheChapters);
+		return { bookId, items, chapters, cachedAt: Date.now(), ttl: get(settingsStore).popularHighlightsCacheTtl ?? 7 };
 	}
 
 	/**
@@ -386,7 +489,6 @@ export default class SyncNotebooks {
 
 		for (const item of items) {
 			// Normalize bookmarkId: replace _/~ with - for Obsidian block reference compatibility
-			item.bookmarkId = item.bookmarkId?.replace(/[_~]/g, '-');
 			if (!grouped.has(item.chapterUid)) {
 				const chapterInfo = chapterMap.get(item.chapterUid);
 				grouped.set(item.chapterUid, {
@@ -396,21 +498,20 @@ export default class SyncNotebooks {
 					highlights: []
 				});
 			}
-			grouped.get(item.chapterUid).highlights.push(item);
+			grouped.get(item.chapterUid).highlights.push({
+				...item, bookmarkId: item.bookmarkId?.replace(/[_~]/g, '-')
+			});
 		}
 
 		return Array.from(grouped.values());
 	}
 
-	private async filterNoteMetas(force = false, metaDataArr: Metadata[], localFiles: AnnotationFile[], index?: SyncIndex): Promise<Metadata[]> {
-		const duplicateBookSet = this.getDuplicateBooks(metaDataArr);
-		const settingsFilteredMetaArr = this.filterMetasByCurrentSettings(metaDataArr, true);
-		const allowedIds = new Set(settingsFilteredMetaArr.map(meta => meta.bookId));
-        for (const meta of metaDataArr) if (!allowedIds.has(meta.bookId)) index?.excluded(meta.bookId);
+	private async filterNoteMetas(allowed: Metadata[], localFiles: AnnotationFile[], index: SyncIndex | undefined, catalog: Metadata[]): Promise<Metadata[]> {
+		const duplicateBookSet = this.getDuplicateBooks(catalog);
         const filterMetaArr: Metadata[] = [];
-        for (const metaData of settingsFilteredMetaArr) {
+        for (const metaData of allowed) {
             if (index?.unchanged.has(metaData.bookId)) continue;
-			const localNotebookFile = await this.getLocalNotebookFile(metaData, localFiles, force);
+			const localNotebookFile = await this.getLocalNotebookFile(metaData, localFiles);
 			if (localNotebookFile && !localNotebookFile.new) {
 				continue;
 			}
@@ -505,7 +606,7 @@ export default class SyncNotebooks {
 		return null;
 	}
 
-	private async saveNotebook(notebook: Notebook): Promise<string | null> {
-		return this.fileManager.saveNotebook(notebook);
+	private async saveNotebook(notebook: Notebook, expectedMtime?: number): Promise<string | null> {
+		return this.fileManager.saveNotebook(notebook, expectedMtime);
 	}
 }

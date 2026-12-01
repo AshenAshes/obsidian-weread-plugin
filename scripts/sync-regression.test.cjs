@@ -315,6 +315,11 @@ test('atomic file update retains an edit made after the initial read, and skips 
 	assert.ok(content.includes('custom: keep'));
 	await manager.saveNotebook(book);
 	assert.equal(processCalls, 1);
+	content = content.replace(/\r?\n/g, '\r\n').replace(/^(---\r)\n/, '---\n');
+	const mixedNewlines = content;
+	assert.equal(await manager.saveNotebook(book), null);
+	assert.equal(processCalls, 1, 'a newline-only difference must not call Vault.process');
+	assert.equal(content, mixedNewlines);
 });
 
 test('all built-in themes produce managed regions and an empty local notes section', () => {
@@ -697,7 +702,7 @@ test('shelf sync persists checkpoints, selectively fetches changed books, retrie
 
 });
 
-test('compatible release indexes migrate without losing output, account or expiry checks', async () => {
+test('compatible release indexes migrate without losing output or account checks', async () => {
  const h = harness();
  const { SyncIndex } = h.load('src/syncIndex.ts');
  const { settingsStore } = h.load('src/settings.ts');
@@ -730,8 +735,8 @@ test('compatible release indexes migrate without losing output, account or expir
  }};
  const open = (force = false) => SyncIndex.open(vault, 'plugin', '3.5.2', files, force);
  const lookup = index => index.lookup('book', stamp.revision);
- for (const version of ['3.4.3', '3.5.1']) {
-  for (const newline of ['\n', '\r\n']) {
+ for (const version of ['3.4.3', '3.5.1', 1]) {
+  for (const newline of version === 1 ? ['\n'] : ['\n', '\r\n']) {
    raw = JSON.stringify({key:releasedKey(version, newline), books:[['book', stamp]]});
    const original = raw;
    const before = writes;
@@ -760,7 +765,151 @@ test('compatible release indexes migrate without losing output, account or expir
  const expired = JSON.parse(stable);
  expired.books[0][1].checked = Date.now() - 8 * 86400000;
  raw = JSON.stringify(expired);
- assert.equal(lookup(await open()), undefined, 'popular-content expiry still requires a refresh');
+ assert.equal(lookup(await open()), true, 'age alone no longer invalidates a personal checkpoint');
+ settings.popularHighlightsCacheTtl = 2;
+ assert.equal(lookup(await open()), true, 'changing the community cache lifetime keeps the personal index');
  raw = JSON.stringify({key:releasedKey(2, '\n'), books:[['book', stamp]]});
  assert.equal(lookup(await open()), undefined, 'an incompatible output format is never migrated');
+});
+
+test('popular refresh batches expired books, reuses personal snapshots and keeps stale data on failure', async () => {
+	const h = harness();
+	const Sync = h.load('src/syncNotebooks.ts').default;
+	const FileManager = h.load('src/fileManager.ts').default;
+	const { settingsStore } = h.load('src/settings.ts');
+	settingsStore.actions.setWereadApiKey('test-account');
+	settingsStore.actions.setSyncPopularHighlightsToggle(true);
+	settingsStore.actions.setEmptyChapterTitleToggle(true);
+	const ids = ['101', '102', '103', '104', '105'];
+	const shelf = ids.map(bookId => ({ bookId, title: bookId, finishReading: 1, readUpdateTime: 100 }));
+	const files = new Map(ids.map(id => [id, { path: id + '.md', basename: id, stat: { mtime: 1 } }]));
+	const disk = new Map([...files].map(([id, file]) => [file.path,
+		'---\ndoc_type: weread-highlights-reviews\nbookId: "' + id + '"\n---\n' + legacy]));
+	const personalCalls = [], popularCalls = [], writes = [];
+	let newText = 'popular original';
+	let failingBook;
+	let editDuringRefresh;
+	const adapter = {
+		exists: async path => disk.has(path),
+		read: async path => disk.get(path),
+		write: async (path, raw) => disk.set(path, raw)
+	};
+	const vault = {
+		adapter,
+		createFolder: async path => disk.set(path, ''),
+		getMarkdownFiles: () => [...files.values()],
+		getAbstractFileByPath: path => [...files.values()].find(file => file.path === path),
+		read: async file => disk.get(file.path),
+		process: async (file, update) => {
+			const text = update(disk.get(file.path));
+			disk.set(file.path, text);
+			file.stat.mtime++;
+			writes.push(file.path);
+			return text;
+		}
+	};
+	const chapter = { chapterUid: 11, chapterIdx: 1, title: 'Chapter', level: 1 };
+	const api = {
+		getShelf: async () => ({ books: shelf }),
+		getReadingNotebooks: async () => [],
+		getReadingProgress: async id => {
+			personalCalls.push(['progress', id]);
+			return { book: { progress: 100, readingTime: 10 } };
+		},
+		getBook: async id => { personalCalls.push(['detail', id]); return { newRating: 80 }; },
+		getNotebookHighlights: async id => { personalCalls.push(['highlights', id]); return { updated: [] }; },
+		getNotebookReviews: async id => { personalCalls.push(['reviews', id]); return { reviews: [] }; },
+		getChapters: async id => { personalCalls.push(['chapters', id]); return { data: [{ updated: [chapter] }] }; },
+		getBestBookmarksBatch: async id => {
+			popularCalls.push(id);
+			if (id === editDuringRefresh) {
+				const file = files.get(id);
+				disk.set(file.path, disk.get(file.path).replace('我的原文', '同步期间编辑的原文'));
+				file.stat.mtime++;
+			}
+			return id === failingBook ? new Map() : new Map([[11, [
+				{ bookmarkId: 'popular', range: '1-2', markText: newText, totalCount: 5 }
+			]]]);
+		}
+	};
+	const metadata = { getFileCache: file => ({ frontmatter: yaml.load(disk.get(file.path).split('---')[1]) }) };
+	const makeSync = () => new Sync(new FileManager(vault, metadata, {}), api, vault, 'plugin');
+	let sync = makeSync();
+	const run = async () => {
+		personalCalls.length = popularCalls.length = writes.length = 0;
+		return sync.syncNotebooks(false, '2026-11-10');
+	};
+	const readCache = id => JSON.parse(disk.get('.weread-cache/popular-' + id + '.json'));
+	const writeCache = (id, cache) => disk.set('.weread-cache/popular-' + id + '.json', JSON.stringify(cache));
+	for (const id of ids) writeCache(id, {
+		bookId: id, cachedAt: Date.now(), ttl: 7, items: [], chapters: [chapter]
+	});
+	assert.equal(await run(), 5);
+	assert.deepEqual(popularCalls, [], 'fresh legacy entries remain usable');
+	assert.deepEqual(personalCalls.filter(([stage]) => stage === 'detail').map(([,id]) => id), ids);
+
+	const expired = Date.now() - 8 * 86400000;
+	for (const id of ids) writeCache(id, { ...readCache(id), cachedAt: expired });
+	// Restart to prove the separate personal snapshots are durable.
+	sync = makeSync();
+	const oldIndex = JSON.parse(disk.get('plugin/sync-index-v1.json'));
+	const count = await run();
+	assert.equal(count, 3);
+	assert.deepEqual(popularCalls, ids.slice(0, 3));
+	assert.deepEqual(personalCalls, []);
+	assert.equal(readCache(ids[3]).cachedAt, expired);
+	assert(disk.get(ids[0] + '.md').includes(newText));
+	assert(disk.get(ids[0] + '.md').includes('# 读书笔记\n我的原文\n## 我的分析\n\n'));
+	const newIndex = JSON.parse(disk.get('plugin/sync-index-v1.json'));
+	assert.equal(new Map(oldIndex.books).get(ids[0]).checked, new Map(newIndex.books).get(ids[0]).checked);
+	assert.equal(await run(), 2);
+	assert.deepEqual(popularCalls, ids.slice(3));
+	assert.deepEqual(personalCalls, [], 'a popular-only write must not invalidate the personal checkpoint');
+
+	// A fresh personal revision can reuse older popular content without advancing its cache clock.
+	const originalCachedAt = readCache(ids[0]).cachedAt;
+	shelf[0].readUpdateTime++;
+	await run();
+	assert.deepEqual(popularCalls, []);
+	assert.equal(personalCalls.filter(([stage]) => stage === 'detail').length, 1);
+	assert.equal(readCache(ids[0]).cachedAt, originalCachedAt);
+	failingBook = ids[0];
+	const originalMarkdown = disk.get(failingBook + '.md');
+	writeCache(failingBook, { ...readCache(failingBook), cachedAt: expired });
+	await run();
+	assert.deepEqual(popularCalls, [failingBook]);
+	assert.deepEqual(personalCalls, []);
+	assert.deepEqual(writes, []);
+	assert.equal(readCache(failingBook).cachedAt, expired);
+	assert.equal(disk.get(failingBook + '.md'), originalMarkdown);
+	failingBook = undefined;
+
+	editDuringRefresh = ids[0];
+	newText = 'popular after edit';
+	const readIndex = id => new Map(JSON.parse(disk.get('plugin/sync-index-v1.json')).books).get(id);
+	const oldMtime = readIndex(editDuringRefresh).mtime;
+	assert.equal(await run(), 0);
+	assert.deepEqual(writes, []);
+	assert.equal(readCache(editDuringRefresh).cachedAt, expired);
+	assert.equal(readIndex(editDuringRefresh).mtime, oldMtime);
+	assert(disk.get(editDuringRefresh + '.md').includes('同步期间编辑的原文'));
+	editDuringRefresh = undefined;
+	assert.equal(await run(), 1);
+	assert.deepEqual(personalCalls.filter(([stage]) => stage === 'detail').map(([, id]) => id), [ids[0]]);
+	assert(disk.get(ids[0] + '.md').includes('同步期间编辑的原文'));
+
+	// Old caches without a personal snapshot are upgraded at the same bounded pace.
+	for (const id of ids) {
+		const { personal, ...oldCache } = readCache(id);
+		writeCache(id, { ...oldCache, cachedAt: expired });
+	}
+	newText = 'popular changed';
+	assert.equal(await run(), 3);
+	assert.equal(popularCalls.length, 3);
+	assert.deepEqual(personalCalls.filter(([stage]) => stage === 'detail').map(([,id]) => id), popularCalls);
+	assert.equal(await run(), 2);
+	assert.equal(popularCalls.length, 2);
+	assert.equal(await run(), 0);
+	assert.deepEqual(popularCalls, []);
+	assert.deepEqual(personalCalls, []);
 });

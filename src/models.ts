@@ -653,7 +653,10 @@ export type PopularHighlightCache = {
 		chapterIdx: number;
 		title: string;
 	}[];
+	personal?: { key: string; notebook: PersonalNotebook };
 };
+
+export type PersonalNotebook = Notebook & { chapters: PopularHighlightCache['chapters'] };
 
 export interface CommunityBook {
  cover?: string;
