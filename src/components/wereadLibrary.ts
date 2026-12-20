@@ -186,7 +186,7 @@ export class WereadLibraryView extends ItemView {
 		}
 		const settingsButton = header.createEl('button', {
 			cls: 'clickable-icon weread-library-settings',
-			attr: { type: 'button', 'aria-label': '微信读书设置', title: '设置' }
+			attr: { type: 'button', 'aria-label': '微信读书设置' }
 		});
 		setIcon(settingsButton, 'settings');
 		settingsButton.onclick = () => this.plugin.openWereadSettingsTab();

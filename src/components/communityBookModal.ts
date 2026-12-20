@@ -21,6 +21,7 @@ export class CommunityBookModal extends Modal {
 		this.contentEl.empty();
 	}
 	onOpen(): void {
+		this.modalEl.addClass('weread-modal');
 		const el = this.contentEl;
 		el.createEl('h2', { text: '关联社区版本' });
 		el.createEl('p', {

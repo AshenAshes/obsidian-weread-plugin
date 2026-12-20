@@ -10,6 +10,7 @@ export class ThemeManagerModal extends Modal {
 	}
 
 	onOpen() {
+		this.modalEl.addClass('weread-modal');
 		const { contentEl, modalEl } = this;
 		contentEl.empty();
 
@@ -318,6 +319,7 @@ class RenameModal extends Modal {
 	}
 
 	onOpen() {
+		this.modalEl.addClass('weread-modal');
 		const { contentEl, modalEl } = this;
 		contentEl.empty();
 
@@ -359,6 +361,7 @@ class ImportUrlModal extends Modal {
 	}
 
 	onOpen() {
+		this.modalEl.addClass('weread-modal');
 		const { contentEl, modalEl } = this;
 		contentEl.empty();
 
@@ -435,6 +438,7 @@ class CreateThemeModal extends Modal {
 	}
 
 	onOpen() {
+		this.modalEl.addClass('weread-modal');
 		const { contentEl, modalEl } = this;
 		contentEl.empty();
 

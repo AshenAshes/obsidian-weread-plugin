@@ -53,7 +53,7 @@ export class WereadJournalPanel extends WereadPanel {
 			const pressed = String(favorite);
 			const disabled =
 				!state.loaded || state.loading || !state.writable || state.pendingIds.includes(id);
-			const title = !state.writable
+			const description = !state.writable
 				? state.error || state.warning || '收藏当前为只读'
 				: !state.loaded || state.loading
 					? '正在读取收藏…'
@@ -62,7 +62,8 @@ export class WereadJournalPanel extends WereadPanel {
 				star.setAttribute('aria-pressed', pressed);
 			if (star.getAttribute('aria-label') !== label) star.setAttribute('aria-label', label);
 			if (star.disabled !== disabled) star.disabled = disabled;
-			if (star.title !== title) star.title = title;
+			if (star.getAttribute('aria-description') !== description)
+				star.setAttribute('aria-description', description);
 		}
 	}
 	private async toggleFavorite(note: JournalNote): Promise<void> {
@@ -211,7 +212,7 @@ export class WereadJournalPanel extends WereadPanel {
 		});
 		this.refreshButton = heading.createEl('button', {
 			cls: 'clickable-icon weread-journal-refresh',
-			attr: { type: 'button', title: '刷新笔记', 'aria-label': '刷新笔记' }
+			attr: { type: 'button', 'aria-label': '刷新笔记' }
 		});
 		setIcon(this.refreshButton, 'refresh-cw');
 		this.refreshButton.onclick = () => {
@@ -395,7 +396,6 @@ export class WereadJournalPanel extends WereadPanel {
 				this.failureList.createEl('li', { text: `《${formatBookTitle(title, get(settingsStore))}》 · ${reason}` });
 			}
 		}
-		this.status.title = this.status.textContent ?? '';
 		this.status.setAttribute('aria-label', this.status.textContent ?? '');
 		this.headerDate.setText(
 			new Date().toLocaleDateString('zh-CN', {
@@ -496,7 +496,7 @@ export class WereadJournalPanel extends WereadPanel {
 		booksSummary.createEl('h2', {
 			text: '今天翻开的书',
 			cls: 'weread-journal-summary-title',
-			attr: { title: '按书架最近阅读日期 · 电子书' }
+			attr: { 'aria-description': '按书架最近阅读日期 · 电子书' }
 		});
 		const books = booksSummary.createDiv({
 			cls: 'weread-journal-today-book-list',
@@ -598,7 +598,7 @@ export class WereadJournalPanel extends WereadPanel {
 			);
 			const otherBooks = highlights.filter((n) => n.bookId !== this.quote?.bookId);
 			const change = actions.createEl('button', {
-				attr: { type: 'button', title: '换一句', 'aria-label': '换一句' }
+				attr: { type: 'button', 'aria-label': '换一句' }
 			});
 			setIcon(change, 'shuffle');
 			change.querySelector('svg')?.setAttribute('aria-hidden', 'true');
@@ -613,7 +613,7 @@ export class WereadJournalPanel extends WereadPanel {
 				this.render();
 			};
 			const book = actions.createEl('button', {
-				attr: { type: 'button', title: '换一本', 'aria-label': '换一本' }
+				attr: { type: 'button', 'aria-label': '换一本' }
 			});
 			setIcon(book, 'book-open');
 			book.querySelector('svg')?.setAttribute('aria-hidden', 'true');
@@ -630,10 +630,7 @@ export class WereadJournalPanel extends WereadPanel {
 				cls: 'clickable-icon weread-journal-blacklist',
 				attr: {
 					type: 'button',
-					'aria-label': '加入旧句重逢黑名单',
-					title: this.quote
-						? `不再推荐《${formatBookTitle(this.quote.bookTitle, get(settingsStore))}》的划线`
-						: '加入旧句重逢黑名单'
+					'aria-label': '加入旧句重逢黑名单'
 				}
 			});
 			setIcon(blacklist, 'ban');
@@ -657,9 +654,9 @@ export class WereadJournalPanel extends WereadPanel {
 			settingsStore.actions.setJournalExcludedBookIds([...ids]);
 			new Notice('已加入旧句重逢黑名单，可在设置中的「旧句重逢排除书籍」恢复');
 		};
-		blacklist.title = this.quote
+		blacklist.setAttribute('aria-description', this.quote
 			? `不再推荐《${formatBookTitle(this.quote.bookTitle, get(settingsStore))}》的划线`
-			: '加入旧句重逢黑名单';
+			: '加入旧句重逢黑名单');
 		const empty =
 			!includeArticles &&
 			this.state.notes.some(
@@ -716,7 +713,6 @@ export class WereadJournalPanel extends WereadPanel {
 				if (button.dataset.sortOrder === this.noteSortOrder) continue;
 				const label = `时间排序：${this.noteSortOrder === 'desc' ? '最新在前' : '最早在前'}`;
 				button.dataset.sortOrder = this.noteSortOrder;
-				button.title = label;
 				button.setAttribute('aria-label', label);
 				button.empty();
 				setIcon(
@@ -835,7 +831,6 @@ export class WereadJournalPanel extends WereadPanel {
 				cls: `weread-journal-day${count ? ' has-notes' : ''}${key === this.selectedDay ? ' is-selected' : ''}`,
 				attr: {
 					'aria-label': label,
-					title: label,
 					'data-note-count': String(count),
 					'data-note-intensity': String(intensity),
 					'aria-pressed': String(key === this.selectedDay),
@@ -880,7 +875,6 @@ export class WereadJournalPanel extends WereadPanel {
 				const label = `${key}，${count}条笔记`;
 				button.classList.toggle('has-notes', count > 0);
 				button.setAttribute('aria-label', label);
-				button.title = label;
 				button.dataset.noteCount = String(count);
 				button.dataset.noteIntensity = String(
 					count === 0 ? 0 : count <= 2 ? 1 : count <= 5 ? 2 : count <= 10 ? 3 : 4
@@ -915,7 +909,6 @@ export class WereadJournalPanel extends WereadPanel {
 			cls: 'clickable-icon weread-journal-sort',
 			attr: {
 				type: 'button',
-				title: label,
 				'aria-label': label,
 				'data-sort-order': this.noteSortOrder,
 				'data-sort-scope': scope
@@ -1069,7 +1062,7 @@ export class WereadJournalPanel extends WereadPanel {
 		const original = actions.createEl('a', {
 			href: getPcUrl(note.bookId),
 			cls: 'weread-journal-note-action',
-			attr: { title: label, 'aria-label': label }
+			attr: { 'aria-label': label }
 		});
 		setOriginalReadingIcon(original);
 		original.onclick = (event) => {
@@ -1080,7 +1073,7 @@ export class WereadJournalPanel extends WereadPanel {
 		};
 		const copy = actions.createEl('button', {
 			cls: 'clickable-icon weread-journal-note-action',
-			attr: { type: 'button', title: '复制正文', 'aria-label': '复制正文' }
+			attr: { type: 'button', 'aria-label': '复制正文' }
 		});
 		setIcon(copy, 'copy');
 		copy.onclick = async () => {
@@ -1140,7 +1133,6 @@ export class WereadJournalPanel extends WereadPanel {
 			);
 			const label = getJournalNoteBookmark(note) ? '回到原文' : '打开书籍';
 			original.href = getPcUrl(note.bookId);
-			original.title = label;
 			original.setAttribute('aria-label', label);
 			if (previousCover !== note.cover) {
 				if (note.cover && /^https?:\/\//.test(note.cover)) {

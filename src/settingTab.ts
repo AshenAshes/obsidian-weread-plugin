@@ -70,6 +70,7 @@ export class WereadSettingsTab extends PluginSettingTab {
         for (let element: HTMLElement | null = containerEl; element; element = element.parentElement) {
             scrollPositions.push({ element, top: element.scrollTop });
         }
+		containerEl.addClass('weread-settings');
 		containerEl.empty();
 		this.syncSettingsHeadingEl = null;
 		containerEl.createEl('h2', { text: '设置微信读书插件' });
@@ -848,13 +849,13 @@ export class WereadSettingsTab extends PluginSettingTab {
 			const b = btn ?? statusBtn;
 			if (!b) return;
 			if (valid === true) {
-				b.setIcon('check-circle').setTooltip('API Key 有效');
+				b.setIcon('check-circle').extraSettingsEl.setAttribute('aria-label', 'API Key 有效');
 				b.extraSettingsEl.style.color = 'var(--color-green)';
 			} else if (valid === false) {
-				b.setIcon('x-circle').setTooltip('API Key 无效，请检查或重新获取');
+				b.setIcon('x-circle').extraSettingsEl.setAttribute('aria-label', 'API Key 无效，请检查或重新获取');
 				b.extraSettingsEl.style.color = 'var(--color-red)';
 			} else {
-				b.setIcon('help-circle').setTooltip('API Key 状态未知，点击验证');
+				b.setIcon('help-circle').extraSettingsEl.setAttribute('aria-label', 'API Key 状态未知，点击验证');
 				b.extraSettingsEl.style.color = 'var(--text-muted)';
 			}
 		};
@@ -882,8 +883,8 @@ export class WereadSettingsTab extends PluginSettingTab {
 				return text;
 			})
 			.addExtraButton((button) => {
+				button.extraSettingsEl.setAttribute('aria-label', '显示/隐藏 API Key');
 				button.setIcon('eye')
-					.setTooltip('显示/隐藏 API Key')
 					.onClick(() => {
 						const inputEl = apiKeyText.inputEl;
 						const isPassword = inputEl.type === 'password';
@@ -908,10 +909,10 @@ export class WereadSettingsTab extends PluginSettingTab {
 			if (hasCookies) {
 				setting.addExtraButton((button) => {
 					if (isCookieValid) {
-						button.setIcon('cookie').setTooltip('Cookie 有效');
+						button.setIcon('cookie').extraSettingsEl.setAttribute('aria-label', 'Cookie 有效');
 						button.extraSettingsEl.style.color = 'var(--color-green)';
 					} else {
-						button.setIcon('cookie').setTooltip('Cookie 已失效');
+						button.setIcon('cookie').extraSettingsEl.setAttribute('aria-label', 'Cookie 已失效');
 						button.extraSettingsEl.style.color = 'var(--color-red)';
 					}
 					return button;
@@ -921,8 +922,8 @@ export class WereadSettingsTab extends PluginSettingTab {
 			if (isCookieValid) {
 				// Cookie 有效时显示注销按钮
 				setting.addButton((button) => {
+					button.buttonEl.setAttribute('aria-description', '清除 API Key 和登录状态');
 					button.setButtonText('注销')
-						.setTooltip('清除 API Key 和登录状态')
 						.onClick(async () => {
 							settingsStore.actions.clearCookies();
 							settingsStore.actions.setWereadApiKey('');
@@ -935,8 +936,8 @@ export class WereadSettingsTab extends PluginSettingTab {
 			} else if (Platform.isDesktopApp) {
 				// Cookie 无效或无 Cookie 时显示扫码登录按钮
 				setting.addButton((button) => {
+					button.buttonEl.setAttribute('aria-description', hasCookies ? 'Cookie 已失效，点击重新扫码登录' : '扫码登录获取 Cookie');
 					button.setButtonText(hasCookies ? '扫码登录' : '扫码获取')
-						.setTooltip(hasCookies ? 'Cookie 已失效，点击重新扫码登录' : '扫码登录获取 Cookie')
 						.onClick(async () => {
 							await this.handleScanApiKey(button);
 						});
@@ -945,7 +946,7 @@ export class WereadSettingsTab extends PluginSettingTab {
 			}
 
 			// 进入设置页时自动校验一次，结果更新到状态图标
-			statusBtn.setIcon('loader-2').setTooltip('验证中...');
+			statusBtn.setIcon('loader-2').extraSettingsEl.setAttribute('aria-label', '验证中...');
 			statusBtn.extraSettingsEl.style.color = 'var(--text-muted)';
 			new ApiRouter().validateApiKey().then((result) => {
 				settingsStore.actions.setApiKeyValid(result.valid);
@@ -953,8 +954,8 @@ export class WereadSettingsTab extends PluginSettingTab {
 			});
 		} else if (Platform.isDesktopApp) {
 			setting.addButton((button) => {
+				button.buttonEl.setAttribute('aria-description', '扫码登录获取 API Key');
 				button.setButtonText('扫码获取')
-					.setTooltip('扫码登录获取 API Key')
 					.onClick(async () => {
 						await this.handleScanApiKey(button);
 					});
@@ -1222,6 +1223,7 @@ class FolderSuggestModal extends FuzzySuggestModal<string> {
 
 	constructor(app: App, folders: string[], onSelect: (value: string) => void) {
 		super(app);
+		this.modalEl.addClass('weread-modal');
 		this.folders = folders;
 		this.onSelectFolder = onSelect;
 		this.setPlaceholder('选择或搜索文件夹路径');

@@ -79,7 +79,7 @@ export class WereadBookDetailModal extends Modal {
 
 		const info = header.createDiv({ cls: 'weread-book-detail-info' });
 		const title = info.createEl('h2', { text: this.book.title });
-		title.setAttr('title', this.book.hasLocalFile ? '打开本地文件' : this.book.title);
+		if (this.book.hasLocalFile) title.setAttr('aria-description', '打开本地文件');
 		if (this.book.hasLocalFile && this.onOpenLocalFile) {
 			title.addClass('is-clickable');
 			title.onclick = async () => {

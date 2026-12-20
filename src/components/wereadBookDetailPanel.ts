@@ -412,7 +412,7 @@ export class WereadBookDetailPanel extends WereadPanel {
 				() => void this.syncNotes()
 			);
 			sync.classList.add('weread-detail-sync');
-			sync.title = '同步这本书的本地笔记';
+			sync.setAttribute('aria-description', '同步这本书的本地笔记');
 			sync.disabled = this.loading || this.syncing || !this.bookId;
 		}
 		if (this.bookId) {
@@ -577,8 +577,7 @@ export class WereadBookDetailPanel extends WereadPanel {
 						attr: {
 							'data-color': color.name,
 							role: 'img',
-							'aria-label': `${color.label}划线`,
-							title: `${color.label}划线`
+							'aria-label': `${color.label}划线`
 						}
 					});
 				}
@@ -730,7 +729,6 @@ export class WereadBookDetailPanel extends WereadPanel {
 				},
 				'weread-detail-action weread-detail-note-action'
 			);
-			original.title = '回到原文';
 			original.setAttribute('aria-label', '回到原文');
 			setOriginalReadingIcon(original);
 		}
@@ -754,7 +752,6 @@ export class WereadBookDetailPanel extends WereadPanel {
 			},
 			'weread-detail-action weread-detail-note-action'
 		);
-		copy.title = '复制正文';
 		copy.setAttribute('aria-label', '复制正文');
 		setIcon(copy, 'copy');
 	}
@@ -833,10 +830,10 @@ export class WereadBookDetailPanel extends WereadPanel {
 		button.setAttribute('aria-pressed', 'false');
 		if (!note) {
 			button.disabled = true;
-			button.title = this.usingLocalHighlights
+			const reason = this.usingLocalHighlights
 				? '联网读取原始划线后可收藏'
 				: '原始划线标识或创建时间缺失，暂不可收藏';
-			button.setAttribute('aria-label', button.title);
+			button.setAttribute('aria-label', reason);
 			return;
 		}
 		button.dataset.favoriteId = note.id;
@@ -880,13 +877,14 @@ export class WereadBookDetailPanel extends WereadPanel {
 			button.setAttribute('aria-label', label);
 			button.classList.toggle('is-favorite', saved);
 			button.disabled = pending || !state?.loaded || state.loading || !state.writable;
-			button.title = pending
+			const description = pending
 				? '正在保存收藏…'
 				: !state?.loaded || state.loading
 					? '正在读取本地收藏…'
 					: !state.writable
 						? state.error || '收藏当前为只读'
 						: label;
+			button.setAttribute('aria-description', description);
 		}
 	}
 	private async toggleFavorite(note: JournalNote): Promise<void> {

@@ -15,7 +15,7 @@ export function createQuoteShareButton(
 ): HTMLButtonElement {
 	const button = parent.createEl('button', {
 		cls: `clickable-icon weread-share-button ${options.cls || ''}`.trim(),
-		attr: { type: 'button', title: '分享卡片', 'aria-label': '分享卡片' }
+		attr: { type: 'button', 'aria-label': '分享卡片' }
 	});
 	setIcon(button, 'share-2');
 	button.onclick = (event) => {

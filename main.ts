@@ -100,6 +100,7 @@ export default class WereadPlugin extends Plugin {
 			}
 		});
 
+		ribbonEl.addClass('weread-ribbon');
 		ribbonEl.addEventListener('contextmenu', (event: MouseEvent) => {
 			event.preventDefault();
 			event.stopPropagation(); // 阻止事件传播

@@ -435,7 +435,7 @@ export class WereadReadingStatsPanel extends WereadPanel {
 		if (this.currentMode === 'overall' || this.currentMode === 'annually' || this.currentMode === 'monthly') {
 			const exportBtn = el.createEl('button', {
 				cls: 'weread-stats-btn weread-stats-export-btn',
-				attr: { title: '导出为图片', 'aria-label': '导出阅读统计图片' }
+				attr: { 'aria-label': '导出阅读统计图片' }
 			});
 			setIcon(exportBtn, 'image-down');
 			exportBtn.createSpan({ text: '导出图片' });
@@ -775,7 +775,7 @@ export class WereadReadingStatsPanel extends WereadPanel {
 			for (const v of availableViews) {
 				const btn = toggleGroup.createEl('button', {
 					cls: 'clickable-icon weread-stats-view-toggle-btn' + (currentView === v ? ' is-active' : ''),
-					attr: { title: viewTitles[v], 'aria-label': viewTitles[v], 'aria-pressed': String(currentView === v) }
+					attr: { 'aria-label': viewTitles[v], 'aria-pressed': String(currentView === v) }
 				});
 				setIcon(btn, viewIcons[v]);
 				btn.addEventListener('click', () => {
@@ -884,7 +884,7 @@ export class WereadReadingStatsPanel extends WereadPanel {
 				cell.createDiv({ cls: 'weread-calendar-duration', text: fmtDuration(secs) });
 			}
 			if (secs > 0) {
-				cell.setAttribute('title', `${month + 1}月${day}日：${fmtDuration(secs)}`);
+				cell.setAttribute('aria-label', `${month + 1}月${day}日：${fmtDuration(secs)}`);
 			}
 		}
 
@@ -1198,7 +1198,7 @@ export class WereadReadingStatsPanel extends WereadPanel {
 				const isToday = date.toDateString() === today.toDateString();
 				const cell = col.createDiv({ cls: `weread-ghmap-cell level-${level}${isToday ? ' is-today' : ''}` });
 				const label = `${date.getMonth() + 1}月${date.getDate()}日`;
-				cell.title = secs > 0 ? `${label}：${fmtDuration(secs)}` : label;
+				cell.setAttribute('aria-label', secs > 0 ? `${label}：${fmtDuration(secs)}` : label);
 			}
 		}
 	}
@@ -1316,7 +1316,6 @@ export class WereadReadingStatsPanel extends WereadPanel {
 			const rect = svg.createSvg('rect', {
 				attr: { x: String(x), y: String(y), width: String(barW), height: String(Math.max(barH, 3)), rx: '4', role: 'button', tabindex: '-1', 'aria-label': `${labels[i]}：${fmtDuration(v)}`, class: 'weread-stats-bar' + (v === 0 ? ' is-empty' : '') + (v === rawMax && v > 0 ? ' is-max' : '') }
 			});
-			rect.createSvg('title').textContent = `${labels[i]}: ${fmtDuration(v)}`;
 			bars.push(rect);
 			for (const event of ['mouseenter', 'pointerdown', 'focus', 'click']) {
 				rect.addEventListener(event, () => selectBar(i));
@@ -1541,7 +1540,7 @@ export class WereadReadingStatsPanel extends WereadPanel {
 				attr: { x: String(x), y: String(y), width: String(barW), height: String(barH), rx: '2', class: 'weread-stats-hour-seg-bar' }
 			});
 			(rect as SVGElement).setAttribute('style', `fill: ${segColor(i)}`);
-			rect.createSvg('title').textContent = `${HOUR_LABELS[i]}时: ${fmtDuration(v)}`;
+			rect.setAttribute('aria-label', `${HOUR_LABELS[i]}时: ${fmtDuration(v)}`);
 
 			// Show label every 3 hours
 			if (i % 3 === 0) {
@@ -1597,7 +1596,7 @@ export class WereadReadingStatsPanel extends WereadPanel {
 			const span = cloud.createSpan({ cls: 'weread-stats-cloud-tag', text: p.name });
 			span.style.fontSize = `${size}px`;
 			span.style.opacity = String(opacity);
-			span.title = `${p.name}: ${p.count}本`;
+			span.setAttribute('aria-label', `${p.name}: ${p.count}本`);
 		});
 	}
 

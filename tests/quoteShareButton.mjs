@@ -36,7 +36,7 @@ test(
 		for (const value of ['clickable-icon', 'weread-share-button', 'surface-action'])
 			assert(result.classes.includes(value));
 		assert.equal(result.label, '分享卡片');
-		assert.equal(result.title, '分享卡片');
+		assert.equal(result.title, '');
 		assert(result.svg);
 	}
 );

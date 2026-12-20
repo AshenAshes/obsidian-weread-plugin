@@ -8,6 +8,7 @@ import test from 'node:test';
 import { browserHarness, bundleFixture, chromeAvailable } from './helpers/detailBrowserHarness.mjs';
 
 const fixture = String.raw`
+import './style.css';
 import { WereadBookDetailPanel } from './src/components/wereadBookDetailPanel';
 import { WereadFavoritesPanel } from './src/components/wereadFavorites';
 import { WereadFavoritesService } from './src/favorites';
@@ -118,6 +119,8 @@ window.smoke={assertions,
   check(root.querySelectorAll('[role="tab"]').length===4,'All four accessible content tabs exist');
   check([...root.querySelectorAll('.weread-detail-chapter-title')].map(n=>n.textContent).join('|')==='第一章 · 日常的光|第二章 · 向山而行','Highlights group in chapter order');
   check(quote().textContent===TEXT&&!quote().querySelector('img')&&!window.injected,'Highlight HTML is literal text without injected elements');
+  check(root.querySelector('[role="tabpanel"][aria-label="划线"]') && [...root.querySelectorAll('[aria-label]')].every(el=>getComputedStyle(el).getPropertyValue('--no-tooltip').trim()==='true'), 'Obsidian hover hints are disabled throughout the highlights panel');
+  check(!root.querySelector('[title], svg title') && !getComputedStyle(document.body).getPropertyValue('--no-tooltip'), 'No native hints or global tooltip overrides');
   const color=quote().closest('article').querySelector('[role="img"][aria-label="紫色划线"]');check(color&&color.getBoundingClientRect().width>0,'Personal source color remains visible with accessible name');
   const createdDate=new Date(CREATED*1000), createdClock=String(createdDate.getHours()).padStart(2,'0')+':'+String(createdDate.getMinutes()).padStart(2,'0');
   check(quote().closest('article').querySelector('.weread-detail-entry-meta').textContent.includes(createdClock),'Highlight metadata displays local creation hour and minute from API seconds');

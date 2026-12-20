@@ -17,6 +17,7 @@ export class SyncLogModal extends Modal {
 	}
 
 	onOpen() {
+		this.modalEl.addClass('weread-modal');
 		const { contentEl, modalEl } = this;
 		contentEl.empty();
 		modalEl.style.width = Platform.isDesktopApp ? MODAL_WIDTH : MODAL_MAX_WIDTH;

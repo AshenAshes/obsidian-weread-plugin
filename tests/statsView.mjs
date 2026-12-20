@@ -150,16 +150,16 @@ window.smoke = {
   const next = document.querySelectorAll('.weread-stats-timepicker-btn')[1];
   check(!next.disabled, 'Next available from previous month'); next.click(); await settle();
   check(document.querySelector('.weread-stats-timepicker-label').textContent === '2026年11月' && document.querySelectorAll('.weread-stats-timepicker-btn')[1].disabled, 'Next returns to present and blocks future navigation');
-  await click('.weread-stats-view-toggle-btn[title="日历"]');
-  check(document.querySelector('.weread-calendar-cell[title="11月5日：31分钟"]'), 'Calendar shows fixture daily duration');
-  layout(false); await click('.weread-stats-view-toggle-btn[title="柱状图"]');
+  await click('.weread-stats-view-toggle-btn[aria-label="日历"]');
+  check(document.querySelector('.weread-calendar-cell[aria-label="11月5日：31分钟"]'), 'Calendar shows fixture daily duration');
+  layout(false); await click('.weread-stats-view-toggle-btn[aria-label="柱状图"]');
   const detail = document.querySelector('.weread-stats-chart-detail');
   if (detail) {
-   const bar = [...document.querySelectorAll('.weread-stats-trend .weread-stats-bar')].find(node => node.querySelector('title')?.textContent.includes('31分钟'));
+   const bar = [...document.querySelectorAll('.weread-stats-trend .weread-stats-bar')].find(node => node.getAttribute('aria-label')?.includes('31分钟'));
    check(bar, 'Chart has 31-minute bar');
    bar.dispatchEvent(new MouseEvent('mouseenter', {bubbles: true})); bar.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
    check(detail.textContent.includes('31分钟'), 'Hover updates chart detail');
-   const focusBar = [...document.querySelectorAll('.weread-stats-trend .weread-stats-bar')].find(node => node.querySelector('title')?.textContent.includes('16分钟'));
+   const focusBar = [...document.querySelectorAll('.weread-stats-trend .weread-stats-bar')].find(node => node.getAttribute('aria-label')?.includes('16分钟'));
    focusBar.focus(); focusBar.dispatchEvent(new FocusEvent('focus'));
    check(document.activeElement === focusBar && detail.textContent.includes('16分钟'), 'Keyboard focus updates chart detail');
    focusBar.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
@@ -216,7 +216,7 @@ window.smoke = {
     const firstColumn = label.parentElement.nextElementSibling.querySelector('.weread-ghmap-col');
     return Math.abs(label.getBoundingClientRect().top - firstColumn.children[row].getBoundingClientRect().top) < 1;
    }), 'Weekday labels align with matching cell rows');
-   check(document.querySelector('.weread-ghmap-cell[title="1月1日：20分钟"]'), 'Heatmap retains exact daily duration tooltips');
+   check(document.querySelector('.weread-ghmap-cell[aria-label="1月1日：20分钟"]'), 'Heatmap retains exact daily duration labels');
    const trend = document.querySelector('.weread-stats-trend').getBoundingClientRect();
    const ranking = document.querySelector('.weread-stats-ranking').getBoundingClientRect();
    check(mobile ? ranking.top >= trend.bottom - 1 : ranking.left >= trend.right - 1 && Math.abs(ranking.top - trend.top) < 2, mobile ? 'Narrow heatmap stacks above duration ranking' : 'Wide heatmap and duration ranking sit side by side');

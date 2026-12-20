@@ -135,7 +135,7 @@ export class WereadFavoritesPanel extends WereadPanel {
 		] as const) {
 			const button = actions.createEl('button', {
 				cls: 'clickable-icon weread-favorites-toolbar-icon',
-				attr: { type: 'button', 'aria-label': label, title: label }
+				attr: { type: 'button', 'aria-label': label }
 			});
 			setIcon(button, icon);
 			this.modeButtons.set(mode, button);
@@ -220,7 +220,6 @@ export class WereadFavoritesPanel extends WereadPanel {
 		const state = this.state;
 		const direction = this.sortAscending ? '从旧到新' : '从新到旧';
 		this.sortButton.setAttribute('aria-label', `按收藏时间${direction}排序`);
-		this.sortButton.title = `收藏时间${direction}；点击切换为${this.sortAscending ? '从新到旧' : '从旧到新'}`;
 		this.sortButton.empty();
 		this.sortButton.createSpan({ text: '收藏时间' });
 		setIcon(this.sortButton.createSpan(), this.sortAscending ? 'arrow-up' : 'arrow-down');
@@ -326,7 +325,7 @@ export class WereadFavoritesPanel extends WereadPanel {
 		const original = actions.createEl('a', {
 			href: getPcUrl(note.bookId),
 			cls: 'weread-favorites-action',
-			attr: { 'aria-label': label, title: label }
+			attr: { 'aria-label': label }
 		});
 		setOriginalReadingIcon(original);
 		original.onclick = (event) => {
@@ -337,7 +336,7 @@ export class WereadFavoritesPanel extends WereadPanel {
 		};
 		const copy = actions.createEl('button', {
 			cls: 'clickable-icon weread-favorites-action',
-			attr: { type: 'button', 'aria-label': '复制正文', title: '复制正文' }
+			attr: { type: 'button', 'aria-label': '复制正文' }
 		});
 		setIcon(copy, 'copy');
 		copy.onclick = async () => {
@@ -356,7 +355,7 @@ export class WereadFavoritesPanel extends WereadPanel {
 		});
 		const remove = actions.createEl('button', {
 			cls: 'clickable-icon weread-favorites-action',
-			attr: { type: 'button', 'aria-label': '取消收藏', title: '取消收藏' }
+			attr: { type: 'button', 'aria-label': '取消收藏' }
 		});
 		setIcon(remove, 'star');
 		remove.setAttribute('aria-pressed', 'true');
@@ -366,7 +365,7 @@ export class WereadFavoritesPanel extends WereadPanel {
 			!this.state.writable ||
 			this.state.pendingIds.includes(entry.id);
 		if (!this.state.writable)
-			remove.title = this.state.error || this.state.warning || '收藏当前为只读';
+			remove.setAttribute('aria-description', this.state.error || this.state.warning || '收藏当前为只读');
 		remove.onclick = async () => {
 			if (!this.active || remove.disabled) return;
 			const generation = this.generation;

@@ -9,7 +9,6 @@ import {
 	WorkspaceLeaf,
 	moment,
 	setIcon,
-	setTooltip,
 	Menu
 } from 'obsidian';
 import WereadPlugin from '../../main';
@@ -59,6 +58,7 @@ class ConfirmDeleteModal extends Modal {
 	}
 
 	onOpen() {
+		this.modalEl.addClass('weread-modal');
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createEl('h3', { text: '删除本地文件' });
@@ -216,10 +216,10 @@ export class WereadBookshelfPanel extends WereadPanel {
 			['remoteOnly', '仅远程', '只在微信读书有，本地还没同步'],
 			['synced', '已同步', '本地和微信读书都有，笔记保持同步'],
 			['localOnly', '仅本地', '只在本地有，微信读书已删除']
-		].forEach(([value, label, tooltip]) => {
+		].forEach(([value, label, description]) => {
 			const option = syncStatusSelect.createEl('option', { value, text: label });
-			if (tooltip) {
-				option.title = tooltip;
+			if (description) {
+				option.setAttribute('aria-description', description);
 			}
 			option.selected = value === this.syncStatusFilter;
 		});
@@ -275,15 +275,15 @@ export class WereadBookshelfPanel extends WereadPanel {
 				setIcon(syncButton, 'refresh-ccw-dot');
 				syncButton.addClass('mod-warning');
 				syncButton.removeClass('mod-cta');
-				setTooltip(syncButton, '强制同步（重新同步所有书籍）');
+				syncButton.setAttribute('aria-label', '强制同步（重新同步所有书籍）');
 			} else {
 				setIcon(syncButton, 'refresh-ccw');
 				syncButton.addClass('mod-cta');
 				syncButton.removeClass('mod-warning');
-				setTooltip(syncButton, `同步 (按住 ${modKey} 强制同步)`);
+				syncButton.setAttribute('aria-label', `同步 (按住 ${modKey} 强制同步)`);
 			}
 		};
-		setTooltip(syncButton, `同步 (按住 ${modKey} 强制同步)`);
+		syncButton.setAttribute('aria-label', `同步 (按住 ${modKey} 强制同步)`);
 		syncButton.addEventListener('mouseenter', (event) => {
 			isHovering = true;
 			previewForce = event.altKey;
@@ -319,10 +319,9 @@ export class WereadBookshelfPanel extends WereadPanel {
 
 		const readingStatsButton = toolbarActions.createEl('button', {
 			cls: 'clickable-icon weread-bookshelf-icon-button weread-toolbar-icon-button',
-			attr: { 'aria-label': '同步阅读统计' }
+			attr: { 'aria-label': '阅读统计' }
 		});
 		setIcon(readingStatsButton, 'bar-chart-2');
-		setTooltip(readingStatsButton, '阅读统计');
 		readingStatsButton.addEventListener('click', () => {
 			void this.navigate('stats');
 		});
@@ -334,10 +333,10 @@ export class WereadBookshelfPanel extends WereadPanel {
 		const updateViewToggleIcon = () => {
 			if (this.viewMode === 'cover') {
 				setIcon(viewToggleButton, 'layout-grid');
-				setTooltip(viewToggleButton, '封面视图（点击切换到列表视图）');
+				viewToggleButton.setAttribute('aria-label', '封面视图（点击切换到列表视图）');
 			} else {
 				setIcon(viewToggleButton, 'list');
-				setTooltip(viewToggleButton, '列表视图（点击切换到封面视图）');
+				viewToggleButton.setAttribute('aria-label', '列表视图（点击切换到封面视图）');
 			}
 		};
 		updateViewToggleIcon();
@@ -364,7 +363,7 @@ export class WereadBookshelfPanel extends WereadPanel {
 			isSyncing = true;
 			const signal = { cancelled: false };
 			setIcon(syncButton, 'square');
-			setTooltip(syncButton, '取消同步');
+			syncButton.setAttribute('aria-label', '取消同步');
 			syncButton.removeClass('mod-cta');
 			syncButton.addClass('mod-warning');
 			if (openWebButton) openWebButton.disabled = true;
@@ -581,7 +580,7 @@ export class WereadBookshelfPanel extends WereadPanel {
 			cls: 'weread-bookshelf-summary-value',
 			text: `${filteredBooks.length} 本书`
 		});
-		setTooltip(bookSection, `展示书籍: ${filteredBooks.length} 本`);
+		bookSection.setAttribute('aria-label', `展示书籍: ${filteredBooks.length} 本`);
 
 		// Notes count section (noteCount + reviewCount)
 		const totalNotes = filteredBooks.reduce((sum, book) => sum + book.noteCount + book.reviewCount, 0);
@@ -592,7 +591,7 @@ export class WereadBookshelfPanel extends WereadPanel {
 			cls: 'weread-bookshelf-summary-value',
 			text: `${totalNotes} 个笔记`
 		});
-		setTooltip(noteSection, `笔记总数: ${totalNotes}`);
+		noteSection.setAttribute('aria-label', `笔记总数: ${totalNotes}`);
 
 		// Year groups section (only show when grouping by year)
 		if (this.shouldGroupByYear()) {
@@ -604,7 +603,7 @@ export class WereadBookshelfPanel extends WereadPanel {
 				cls: 'weread-bookshelf-summary-value',
 				text: `${groupedBooks.length} 年`
 			});
-			setTooltip(yearSection, `年份分组: ${groupedBooks.length} 年`);
+			yearSection.setAttribute('aria-label', `年份分组: ${groupedBooks.length} 年`);
 		}
 
 		// Last sync time section
@@ -612,19 +611,19 @@ export class WereadBookshelfPanel extends WereadPanel {
 		const syncIcon = syncSection.createDiv({ cls: 'weread-bookshelf-summary-icon' });
 		setIcon(syncIcon, 'clock');
 		let syncText: string;
-		let syncTooltip: string;
+		let syncLabel: string;
 		if (settings.lastSyncTime > 0) {
 			syncText = getRelativeTimeInChinese(settings.lastSyncTime);
-			syncTooltip = `上次同步: ${new Date(settings.lastSyncTime).toLocaleString()}`;
+			syncLabel = `上次同步: ${new Date(settings.lastSyncTime).toLocaleString()}`;
 		} else {
 			syncText = '尚未同步';
-			syncTooltip = '尚未同步';
+			syncLabel = '尚未同步';
 		}
 		syncSection.createDiv({
 			cls: 'weread-bookshelf-summary-value',
 			text: syncText
 		});
-		setTooltip(syncSection, syncTooltip);
+		syncSection.setAttribute('aria-label', syncLabel);
 
 		// Updated books count section
 		const updateSection = card.createDiv({ cls: 'weread-bookshelf-summary-item' });
@@ -634,14 +633,14 @@ export class WereadBookshelfPanel extends WereadPanel {
 			cls: 'weread-bookshelf-summary-value',
 			text: `${settings.lastSyncBookCount} 本`
 		});
-		setTooltip(updateSection, `更新数量: ${settings.lastSyncBookCount} 本`);
+		updateSection.setAttribute('aria-label', `更新数量: ${settings.lastSyncBookCount} 本`);
 		card.appendChild(this.refreshStatusEl);
 	}
 
 	private renderCoverCard(book: BookshelfBook, container: HTMLElement): void {
 		const displayTitle = formatBookTitle(book.title, get(settingsStore));
 		const card = container.createDiv({ cls: 'weread-bookshelf-cover-card' });
-		card.setAttr('title', `查看《${displayTitle}》详情`);
+		card.setAttr('aria-label', `查看《${displayTitle}》详情`);
 		card.onclick = () => {
 			this.openBookDetail(book);
 		};
@@ -669,11 +668,10 @@ export class WereadBookshelfPanel extends WereadPanel {
 		if (get(settingsStore).bookshelfShowCoverTitle) {
 			const title = card.createDiv({
 				cls: 'weread-bookshelf-cover-card-title',
-				text: displayTitle,
-				attr: { title: displayTitle }
+				text: displayTitle
 			});
 			if (book.hasLocalFile) {
-				title.setAttr('title', `打开《${displayTitle}》本地文件`);
+				title.setAttr('aria-label', `打开《${displayTitle}》本地文件`);
 				title.onclick = async (event) => {
 					event.stopPropagation();
 					await this.openLocalFile(book);
@@ -685,7 +683,7 @@ export class WereadBookshelfPanel extends WereadPanel {
 	private renderBookCard(book: BookshelfBook, container: HTMLElement = this.gridEl): void {
 		const displayTitle = formatBookTitle(book.title, get(settingsStore));
 		const card = container.createDiv({ cls: 'weread-bookshelf-card is-clickable' });
-		card.setAttr('title', `查看《${displayTitle}》详情`);
+		card.setAttr('aria-label', `查看《${displayTitle}》详情`);
 		card.onclick = () => {
 			this.openBookDetail(book);
 		};
@@ -696,7 +694,7 @@ export class WereadBookshelfPanel extends WereadPanel {
 			cls: `weread-bookshelf-card-cover-wrap${book.hasLocalFile ? ' is-clickable' : ''}`
 		});
 		if (book.hasLocalFile) {
-			coverWrap.setAttr('title', `查看《${displayTitle}》详情`);
+			coverWrap.setAttr('aria-label', `查看《${displayTitle}》详情`);
 			coverWrap.onclick = async (event) => {
 				event.stopPropagation();
 				this.openBookDetail(book);
@@ -720,12 +718,11 @@ export class WereadBookshelfPanel extends WereadPanel {
 		const details = card.createDiv({ cls: 'weread-bookshelf-card-details' });
 		const title = details.createDiv({
 			cls: 'weread-bookshelf-card-title',
-			text: displayTitle,
-			attr: { title: displayTitle }
+			text: displayTitle
 		});
 		if (book.hasLocalFile) {
 			title.addClass('is-clickable');
-			title.setAttr('title', `打开《${displayTitle}》本地文件`);
+			title.setAttr('aria-label', `打开《${displayTitle}》本地文件`);
 			title.onclick = async (event) => {
 				event.stopPropagation();
 				await this.openLocalFile(book);

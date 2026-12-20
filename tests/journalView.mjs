@@ -414,7 +414,7 @@ window.smoke = {
     check(/2026\/11\/0?6\s+10:44/.test(today().querySelector('.weread-journal-note-meta small').textContent), 'Journal metadata includes local hours and minutes with the note date');
     const quoteText = document.querySelector('.weread-journal-quote .weread-journal-note-text').textContent;
     sort(today()).focus(); sort(today()).click();
-    check(sort(today()).dataset.sortOrder === 'asc' && /最早在前/.test(sort(today()).title) && sort(today()).getAttribute('aria-label') === sort(today()).title, 'Time icon toggles to earliest-first with an accessible current-order label');
+    check(sort(today()).dataset.sortOrder === 'asc' && /最早在前/.test(sort(today()).getAttribute('aria-label')) && !sort(today()).title, 'Time icon toggles to earliest-first with an accessible current-order label');
     check(bodies(today())[0] === 'SORT NOTE 0' && bodies(today()).at(-1) === 'SORT NOTE 99', 'Today earliest-first uses the same timestamp for highlights and thoughts');
     check(document.activeElement === sort(today()), 'Sort activation retains keyboard focus on its replacement action');
     check(document.querySelector('.weread-journal-quote .weread-journal-note-text').textContent === quoteText, 'Changing list time order does not repick the featured quote');
@@ -507,7 +507,7 @@ window.smoke = {
     for (const [date, count] of [[1, 12], [2, 0], [3, 1], [4, 3], [5, 8], [6, 2]]) {
       const button = day(date);
       check(button.textContent.trim() === String(date) && !button.querySelector('small, .count, .weread-journal-day-count'), 'Calendar date ' + date + ' has no visible count badge or dot');
-      check(button.getAttribute('aria-label').includes(count + '条笔记') && button.title.includes(count + '条笔记'), 'Calendar date ' + date + ' retains exact note counts in accessible name and tooltip');
+      check(button.getAttribute('aria-label').includes(count + '条笔记') && !button.title, 'Calendar date ' + date + ' retains exact note counts in accessible name without tooltip');
       check(!button.disabled && button.tabIndex === 0, 'Past and current calendar dates remain keyboard reachable');
     }
     const activity = [2, 3, 4, 5, 1].map((date, intensity) => {
@@ -561,7 +561,7 @@ window.smoke = {
     const status = heading.querySelector('.weread-journal-status');
     const refresh = heading.querySelector('button[aria-label="刷新笔记"]');
     check(date?.textContent === new Date().toLocaleDateString('zh-CN', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'}) && !view.contentEl.querySelector('.weread-journal-body > .weread-journal-muted'), 'Today shows the full local date exactly once in its header');
-    check(status && refresh?.title === '刷新笔记' && refresh.textContent === '' && refresh.querySelector('svg[data-icon="refresh-cw"]'), 'Cache status and an accessible icon-only refresh action share the header');
+    check(status && refresh && !refresh.title && refresh.textContent === '' && refresh.querySelector('svg[data-icon="refresh-cw"]'), 'Cache status and an accessible icon-only refresh action share the header');
     const assertHeaderRow = () => {
       const d = date.getBoundingClientRect(), s = status.getBoundingClientRect(), r = refresh.getBoundingClientRect();
       check(d.left < s.left && s.right <= r.left && Math.abs((d.top + d.height / 2) - (r.top + r.height / 2)) < 2 && heading.getBoundingClientRect().height < 40, 'Today date, cache status and rightmost refresh stay in one compact row at width ' + innerWidth);
@@ -570,7 +570,7 @@ window.smoke = {
     assertHeaderRow();
     const beforeHeaderState = state;
     journal.publish({...state, error: '加载失败，请重试。'.repeat(30)});
-    check(status.title === status.textContent && status.getAttribute('aria-label') === status.textContent && getComputedStyle(status).textOverflow === 'ellipsis', 'Truncated cache and error information remains available in full through tooltip and accessible label');
+    check(!status.title && status.getAttribute('aria-label') === status.textContent && getComputedStyle(status).textOverflow === 'ellipsis', 'Truncated cache and error information remains available in full through accessible label');
     assertHeaderRow(); journal.publish(beforeHeaderState);
     const originalLoad = journal.load;
     const refreshGate = gate(); const refreshForces = [];
@@ -648,7 +648,7 @@ window.smoke = {
     const dateText = new Date().toLocaleDateString('zh-CN', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'});
     check(!view.contentEl.querySelector('h1') && headerDate.textContent === dateText, 'Review uses the same compact actual-today date header without a large title');
     const d = headerDate.getBoundingClientRect(), r = refresh.getBoundingClientRect();
-    check(headerStatus && refresh.textContent === '' && refresh.title === '刷新笔记' && d.right <= headerStatus.getBoundingClientRect().left && headerStatus.getBoundingClientRect().right <= r.left && Math.abs((d.top + d.height / 2) - (r.top + r.height / 2)) < 2 && heading.getBoundingClientRect().height < 40, 'Review keeps date, cache info and rightmost refresh icon in one row at width ' + innerWidth);
+    check(headerStatus && refresh.textContent === '' && !refresh.title && d.right <= headerStatus.getBoundingClientRect().left && headerStatus.getBoundingClientRect().right <= r.left && Math.abs((d.top + d.height / 2) - (r.top + r.height / 2)) < 2 && heading.getBoundingClientRect().height < 40, 'Review keeps date, cache info and rightmost refresh icon in one row at width ' + innerWidth);
     check(document.body.textContent.includes('去年今日'), 'Review includes anniversary thought');
     const quote = document.querySelector('.weread-journal-quote');
     const before = quote.querySelector('article').textContent;
@@ -719,7 +719,7 @@ window.smoke = {
     favoriteWriteFails = true; first.click(); await tick(); favoriteWriteFails = false;
     check(stars().every(star => star.getAttribute('aria-pressed') === 'false') && window.journalNotices.at(-1) === 'FAKE DISK WRITE FAILED', 'Disk failure keeps star inactive and surfaces error');
     favorites.publish({writable: false, error: 'READ ONLY FIXTURE'});
-    check(stars().every(star => star.disabled && star.title === 'READ ONLY FIXTURE'), 'Read-only stars explain the storage error');
+    check(stars().every(star => star.disabled && star.getAttribute('aria-description') === 'READ ONLY FIXTURE'), 'Read-only stars explain the storage error');
     favorites.publish({writable: true, error: ''});
     await view.onClose(); view.contentEl.remove(); view = undefined;
     check(favoriteListeners.size === 0, 'Journal closes its sole favorites subscription');
@@ -902,7 +902,7 @@ window.smoke = {
       check(!inlineSwitch(quote()) && !quote().textContent.includes('包含公众号'), mode + ': quote header has no duplicate inline article switch');
       check(settingsStore.current().journalIncludeArticles === undefined, mode + ': opening existing settings does not reset the saved article preference');
       check(blacklist()?.getAttribute('aria-label') === '加入旧句重逢黑名单' && blacklist().textContent.trim() === '' && blacklist().querySelector('svg[data-icon="ban"]'), mode + ': blacklist is an accessible icon-only ban action');
-      check(blacklist().title.includes('山间的阅读') && blacklist().title.includes('划线'), mode + ': blacklist tooltip identifies the current book and its highlights');
+      check(blacklist().getAttribute('aria-description').includes('山间的阅读') && blacklist().getAttribute('aria-description').includes('划线'), mode + ': blacklist description identifies the current book and its highlights');
       const stale = blacklist();
       settingsStore.actions.setJournalExcludedBookIds(['already-excluded']);
       const firstId = quoteId();
